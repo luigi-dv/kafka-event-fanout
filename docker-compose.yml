@@ -1,0 +1,68 @@
+name: kafka-event-fanout
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    hostname: kafka
+    ports:
+      - "9092:9092" # HOST listener: your machine -> localhost:9092
+    environment:
+      # KRaft: this one node is both broker and controller (no ZooKeeper)
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # Three listeners. Clients are told to reconnect to the ADVERTISED address,
+      # so each audience gets an address it can actually reach:
+      #   HOST     -> localhost:9092  (your machine, via the published port)
+      #   INTERNAL -> kafka:19092     (other containers on the compose network)
+      #   CONTROLLER is internal to the quorum and never advertised.
+      KAFKA_LISTENERS: HOST://:9092,INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+      # D2: topics are created only by kafka-init, never implicitly
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      # Single broker: internal topics cannot be replicated more than once
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Don't wait 3s for more group members before the first rebalance (faster local dev)
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      # D4: persist topics and committed offsets across restarts. `docker compose down -v` wipes.
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "kafka:19092"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  # One-shot: creates topics, then exits 0. Idempotent thanks to --if-not-exists.
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        T=/opt/kafka/bin/kafka-topics.sh
+        B=kafka:19092
+        $$T --bootstrap-server $$B --create --if-not-exists \
+          --topic task-events --partitions 3 --replication-factor 1
+        # D3: DLQ keeps messages 30 days (2592000000 ms)
+        $$T --bootstrap-server $$B --create --if-not-exists \
+          --topic task-events.dlq --partitions 1 --replication-factor 1 \
+          --config retention.ms=2592000000
+        echo "Topics ready:"
+        $$T --bootstrap-server $$B --list
+
+volumes:
+  kafka-data:
