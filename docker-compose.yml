@@ -64,5 +64,24 @@ services:
         echo "Topics ready:"
         $$T --bootstrap-server $$B --list
 
+  postgres:
+    image: postgres:17-alpine
+    hostname: postgres
+    ports:
+      - "5432:5432" # your machine -> localhost:5432 (make migrate, make seed)
+    environment:
+      # Superuser, used only by the init script. Services use their own roles (D51).
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Four databases and roles (D38). Runs only on first start of an empty volume.
+      - ./infra/postgres/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   kafka-data:
+  postgres-data:

@@ -6,13 +6,15 @@ requires-python = ">=3.12,<3.13"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8", "fanout-common"]
+dev = ["pytest>=8", "testcontainers[postgres]>=4", "fanout-common", "task-api"]
 
 [tool.uv.workspace]
-members = ["common"]
+members = ["common", "services/task-api"]
 
 [tool.uv.sources]
 fanout-common = { workspace = true }
+task-api = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["common/tests"]
+testpaths = ["common/tests", "services/task-api/tests"]
+markers = ["integration: needs Docker (testcontainers)"]
