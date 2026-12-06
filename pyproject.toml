@@ -1,0 +1,18 @@
+[project]
+name = "kafka-event-fanout"
+version = "0.0.0"
+description = "Workspace root for the Kafka fan-out demo. Not a package."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "fanout-common"]
+
+[tool.uv.workspace]
+members = ["common"]
+
+[tool.uv.sources]
+fanout-common = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["common/tests"]

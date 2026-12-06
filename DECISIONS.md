@@ -114,3 +114,34 @@ Defaults live in the settings class. Compose passes `env_file: .env.demo` to the
 - **Chosen:** add `POST /tasks/{id}/reopen`. It resets the task status and emits no event.
 - **Why:** the 409 message ("reopen before completing again") then points at a real action, and the demo can re-complete the same task without reseeding.
 - **Left for M4:** what reopening an already-open task returns (404 for unknown is given).
+
+---
+
+# M2: event contract
+
+## D45: UUIDv7 implementation
+
+- **Options:** `uuid-utils` / `uuid6` / hand-rolled.
+- **Chosen:** `uuid-utils` (via `uuid_utils.compat`, which returns stdlib `uuid.UUID`).
+- **Why:** maintained, fast, and pydantic's `UUID` type works unchanged. Cost: a compiled dependency in every image.
+
+## D46: Import name of the shared package
+
+- **Options:** `fanout_common` (src layout) / `common`.
+- **Chosen:** `fanout_common`. Directory stays `common/` (D26), package at `common/src/fanout_common/`.
+- **Why:** `common` is generic enough to collide with other top-level modules.
+
+## D47: Header/body disagreement
+
+- **Options:** reject as a validation error → DLQ / body wins with a warning / parser never compares.
+- **Chosen:** reject. A missing `ce_*` header counts as a disagreement.
+- **Why:** consistent with `extra=forbid` (D8). A mismatch means a producer bug or a rewritten message, and it should surface immediately.
+
+## M2 derived rules (from D5 to D9, no separate choice)
+
+- `specversion` is `"1.0"`, `type` is `"task.completed"`, `source` defaults to `/task-api`.
+- `time` must be timezone-aware and is normalised to UTC. `schemaversion` is strict `MAJOR.MINOR.PATCH`.
+- `id` must be a UUID version 7. `subject` must equal `data.task_id`.
+- `user_id` and `task_id` are non-empty strings for now. Their real type is settled when the tasks schema exists (M3).
+- Header values are copied from the serialised JSON body, so they cannot differ in formatting by construction.
+- All contract failures raise one exception, `ContractError`, which consumers classify as non-retryable (D17).
